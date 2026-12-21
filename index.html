@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Roll trading desktop</title>
+<meta name="claude:search" content="A simulated trading desktop for CBOT Treasury futures calendar rolls. It has a market view of front, back and roll prices, a depth ladder, a tail spread RFQ builder with synthetic pricing, working orders with partial fills and residual hedges, and a roll chart that reads open interest migration and volume to suggest which way the spread may trade. Dark, dense, multi-panel layout like an EMS or futures front end.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#e9eef3,#0d1823);--pn:light-dark(#ffffff,#15222f);--pn2:light-dark(#f3f6f9,#1b2b3a);
+--ln:light-dark(#d3dce4,#263a4c);--ink:light-dark(#0f1c28,#e4ecf3);--mu:light-dark(#5b6f80,#8ba2b5);
+--bid:light-dark(#0a62c9,#5cb2ff);--ask:light-dark(#c8341f,#ff7b66);--buy:light-dark(#0b7d55,#4fd5a0);--sell:light-dark(#c8341f,#ff7b66);
+--acc:light-dark(#0a62c9,#5cb2ff);--warn:light-dark(#a86400,#f5c451);--sel:light-dark(#dcebfb,#1f3a55);--up:light-dark(#cfe6ff,#174a7a);--dn:light-dark(#ffd9d2,#6a2419)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-x:clip}
+h1,h2{font-family:"Inter Tight",Inter,sans-serif;margin:0}
+button,input,select{font:inherit;color:inherit}
+button{background:var(--pn2);border:1px solid var(--ln);border-radius:4px;padding:6px 11px;cursor:pointer;min-height:32px}
+button:hover{border-color:var(--acc)}button:disabled{opacity:.45;cursor:default}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button.b{background:var(--buy);border-color:var(--buy);color:#06120d;font-weight:600}
+button.s{background:var(--sell);border-color:var(--sell);color:#1a0603;font-weight:600}
+button.sm{min-height:26px;padding:2px 7px;font-size:12px}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+input,select{background:var(--bg);border:1px solid var(--ln);border-radius:4px;padding:5px 7px;min-height:32px;width:100%}
+.scroll{overflow-x:auto}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;padding:10px 14px;background:var(--pn);border-bottom:1px solid var(--ln)}
+header h1{font-size:20px;letter-spacing:.01em}
+header .tag{color:var(--warn);font-weight:600}
+header .r{margin-left:auto;display:flex;gap:14px;align-items:center;color:var(--mu);flex-wrap:wrap}
+.desk{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1.05fr) minmax(0,1fr);gap:8px;padding:8px}
+.pnl{background:var(--pn);border:1px solid var(--ln);border-radius:6px;display:flex;flex-direction:column}
+.pnl>h2{font-size:14px;font-weight:600;padding:8px 10px;border-bottom:1px solid var(--ln);display:flex;align-items:center;gap:8px;cursor:default;user-select:none}
+.pnl>h2 .lk{width:9px;height:9px;border-radius:50%;background:var(--acc)}
+.pnl>h2 small{color:var(--mu);font-weight:400;margin-left:auto;font-size:12px}
+.pnl.max{position:fixed;inset:8px;z-index:20;overflow:auto}
+.bd{padding:8px 10px}
+#mv{grid-row:1/3}#orders{grid-column:1/-1}
+@media(max-width:1280px){.desk{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#mv{grid-row:auto}#chartp{grid-column:1/-1}}
+@media(max-width:820px){.desk{grid-template-columns:minmax(0,1fr)}}
+table{border-collapse:collapse;width:100%}
+th{font-weight:500;color:var(--mu);font-size:12px;text-align:right;padding:4px 6px;border-bottom:1px solid var(--ln);white-space:nowrap}
+td{padding:3px 6px;text-align:right;white-space:nowrap;border-bottom:1px solid color-mix(in srgb,var(--ln) 45%,transparent)}
+th:first-child,td:first-child{text-align:left}
+.g tr.hd td{background:var(--pn2);font-weight:600;color:var(--ink);font-size:12px;padding-top:6px}
+.g td{padding:3px 5px}.g tr{cursor:pointer}.g tr.on td{background:var(--sel)}
+.g tr.roll td:first-child{color:var(--warn)}
+.bid{color:var(--bid);font-weight:600}.ask{color:var(--ask);font-weight:600}
+.up{background:var(--up)!important}.dn{background:var(--dn)!important}
+.pos{color:var(--buy)}.neg{color:var(--sell)}.mu{color:var(--mu)}.wn{color:var(--warn)}
+.note{color:var(--mu);font-size:12px;margin:6px 0 0}
+.depth{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.depth h3{font-size:12px;font-weight:600;margin:0 0 3px;color:var(--mu)}
+.depth td{font-size:12px;padding:2px 4px}
+.depth tr.ofr td:nth-child(2){color:var(--ask)}.depth tr.bd_ td:nth-child(2){color:var(--bid)}
+.f{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.f label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mu)}
+.f .v{color:var(--ink);font-size:15px;font-weight:600;padding:5px 0}
+@media(max-width:520px){.f{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.seg{display:flex;border:1px solid var(--ln);border-radius:4px;overflow:hidden}
+.seg button{border:0;border-radius:0;flex:1}
+.seg button.on.bb{background:var(--buy);color:#06120d;font-weight:700}.seg button.on.ss{background:var(--sell);color:#1a0603;font-weight:700}
+.sec{font-size:12px;font-weight:600;color:var(--acc);margin:12px 0 4px;display:flex;gap:8px;align-items:center}
+.sec span{color:var(--mu);font-weight:400}
+.legs td{font-size:13px}
+.lad td,.lad th{padding:3px 4px}.lad input{min-height:26px;padding:2px 4px;width:54px;text-align:right}
+.lad tr.best td{background:color-mix(in srgb,var(--buy) 18%,transparent)}
+.st{font-size:11px;font-weight:600;padding:1px 5px;border-radius:3px;background:var(--pn2)}
+.st.QUOTED{color:var(--buy)}.st.SENT{color:var(--warn)}.st.STALE,.st.NOQ{color:var(--mu)}
+.ex{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 14px;background:var(--pn2);border-radius:6px;padding:8px 10px;margin-top:8px}
+.ex div{display:flex;justify-content:space-between;gap:8px}.ex b{font-size:15px}
+.ticket{margin-top:6px;font-weight:600;font-size:13px}
+.acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.tabs{display:flex;gap:2px;margin-left:12px}
+.tabs button{border:0;background:none;border-bottom:2px solid transparent;border-radius:0;min-height:28px;padding:2px 10px;color:var(--mu)}
+.tabs button.on{color:var(--ink);border-bottom-color:var(--acc)}
+.sig{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin-top:6px}
+.call{font-family:"Inter Tight",Inter,sans-serif;font-size:22px;font-weight:700;line-height:1.1}
+.drv{display:grid;grid-template-columns:8.5em minmax(0,1fr) 3.2em;gap:6px;align-items:center;font-size:12px}
+.bar{position:relative;height:10px;background:var(--pn2);border-radius:2px}
+.bar i{position:absolute;top:0;bottom:0;border-radius:2px}
+.bar::after{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;border-left:1px solid var(--mu)}
+svg text{fill:var(--mu);font:11px Inter,sans-serif}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:end}
+.ctl label{display:flex;flex-direction:column;font-size:12px;color:var(--mu);gap:3px}
+input[type=range]{padding:0;min-height:28px}
+.log{font-size:12px;max-height:220px;overflow:auto}
+.log div{padding:2px 0;border-bottom:1px solid color-mix(in srgb,var(--ln) 45%,transparent)}
+footer{padding:4px 14px 14px;color:var(--mu);font-size:12px}
+kbd{border:1px solid var(--ln);border-radius:3px;padding:0 4px;font:11px Inter}
+@media(max-width:600px){table{font-size:13px}}
+@media(prefers-reduced-motion:reduce){.up,.dn{background:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Treasury roll desk</h1>
+  <span class="tag">Simulated, not connected to any market</span>
+  <div class="r">
+    <span id="rollinfo"></span>
+    <button id="play" class="sm">Pause feed</button>
+    <span id="clock"></span>
+  </div>
+</header>
+
+<main class="desk">
+  <section class="pnl" id="mv">
+    <h2><i class="lk"></i>Market view<small>Front, back and roll · click a row to link</small></h2>
+    <div class="bd">
+      <div class="scroll"><table class="g"><thead><tr><th>Contract</th><th>Bid qty</th><th>Bid</th><th>Ask</th><th>Ask qty</th><th>Last</th><th>Chg</th><th>Volume</th><th>OI</th></tr></thead><tbody id="grid"></tbody></table></div>
+      <p class="note">Outrights in CME style (106'025 = 106 and 2.5/32). Rolls in 32nds. Click a roll bid to sell the roll, an ask to buy it. Chg is against the 18 Dec settlement.</p>
+      <div class="sec">Depth <span id="dhead"></span></div>
+      <div class="depth" id="depth"></div>
+    </div>
+  </section>
+
+  <section class="pnl" id="bld">
+    <h2><i class="lk"></i>Spread builder<small id="bsub"></small></h2>
+    <div class="bd">
+      <div class="f">
+        <label>Product<select id="prod"></select></label>
+        <label>Side<div class="seg"><button id="sB" class="bb">Buy</button><button id="sS" class="ss">Sell</button></div></label>
+        <label>Roll contracts<input id="qty" type="number" min="1" step="50" value="1000"></label>
+        <label>Client limit (32nds)<input id="limit" type="number" step="0.125" placeholder="Required before order"></label>
+        <label>Desk target tail %<input id="tgt" type="number" step="0.1" min="0" value="4.4"></label>
+        <label>Exchange tail delta %<input id="exch" type="number" step="1" min="1" max="99" value="4"></label>
+        <label>First tail ref<input id="ref" placeholder="Front offer"></label>
+        <label>Tail lots (exch / target)<span class="v" id="tl"></span></label>
+      </div>
+      <p class="note">CME tail deltas list in 0.01 steps, so the exchange tail is usually rounded from the desk's duration-weighted target. The difference becomes the residual hedge after each fill. <button class="sm" id="dvb">DV01 helper</button></p>
+      <div id="dv" hidden class="f" style="margin-top:6px">
+        <label>Front CTD DV01 ($)<input id="dvf" type="number" step="0.1" value="77.6"></label>
+        <label>Back CTD DV01 ($)<input id="dvk" type="number" step="0.1" value="74.3"></label>
+        <label>Target tail<span class="v" id="dvr"></span></label>
+        <label>&nbsp;<button id="dvu">Use as target</button></label>
+      </div>
+
+      <div class="sec">Strategy legs <span id="lsub"></span></div>
+      <div class="scroll"><table class="legs"><thead><tr><th>Side</th><th>Contract</th><th>Ratio</th><th>Lots</th><th>Ref</th><th></th></tr></thead><tbody id="legs"></tbody></table></div>
+      <div class="acts"><button class="sm" id="addleg">Add hedge leg</button><span class="note" style="margin:4px 0 0">Extra legs (curve, STIR strip, other duration) fill pro rata with the roll.</span></div>
+
+      <div class="sec">RFQ ladder <span id="rfqrule"></span></div>
+      <div class="scroll"><table class="lad"><thead><tr><th>RFQ</th><th>Tail ref</th><th>Status</th><th>Age</th><th>MM bid</th><th>MM offer</th><th>Synth bid</th><th>Synth offer</th><th>Limit</th></tr></thead><tbody id="lad"></tbody></table></div>
+      <div class="acts">
+        <button class="pri" id="send">Send RFQs <kbd>R</kbd></button>
+        <button id="rerfq">Re-RFQ</button>
+        <button id="clr">Clear</button>
+      </div>
+      <div class="ex" id="ex"></div>
+      <div class="ticket" id="tkt"></div>
+      <div class="acts">
+        <button class="b" id="exe">Execute best <kbd>E</kbd></button>
+        <button id="work">Work on screen</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="pnl" id="chartp">
+    <h2><i class="lk"></i>Roll analytics<small id="csub"></small></h2>
+    <div class="bd">
+      <div class="ctl">
+        <label>Roll day (business days to first notice)<input id="day" type="range" min="-20" max="-1" value="-8"></label>
+        <span id="dayv" class="call" style="font-size:16px"></span>
+        <label>Dominant rollers<select id="posn"><option value="long">Longs (asset managers)</option><option value="short">Shorts (leveraged funds)</option><option value="bal">Balanced</option></select></label>
+      </div>
+      <svg id="ch" width="100%" height="372" role="img" aria-label="Roll price, open interest rolled and spread volume by day"></svg>
+      <div class="sig" id="sig"></div>
+      <p class="note" id="live"></p>
+    </div>
+  </section>
+
+  <section class="pnl" id="orders">
+    <h2><i class="lk"></i>Blotter<span class="tabs"><button data-t="orders" class="on">Working orders</button><button data-t="fills">Fills and hedges</button><button data-t="act">Activity</button></span><small>Double-click any panel title to maximise</small></h2>
+    <div class="bd scroll" id="blot"></div>
+  </section>
+</main>
+<footer>Prototype for discussion. Front month top of book seeded from a delayed snapshot (21 Dec 2026, about 11:56 UK); rolls from 18 Dec settlement spreads; everything after load, including RFQ quotes, fills and the roll history, is simulated. Not connected to any market and not a trading tool. Keys: <kbd>1</kbd>–<kbd>6</kbd> product, <kbd>B</kbd>/<kbd>S</kbd> side, <kbd>R</kbd> send RFQs, <kbd>E</kbd> execute best.</footer>
+
+<script>
+{
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const dd=x=>{const h=Math.floor(x+1e-9);return h+Math.round((x-h)*100*1000)/1000/32};
+// L1 snapshot, 18 Dec settles, specs
+const P=[
+ {c:'ZT',bb:'TU',n:'2-Year T-Note',size:200000,ot:.125,rt:.125,f:[238,101.25625,101.2575,4191],k:[29,101.24625,101.24875,25],r:[450,.875,1,410],vol:84425,oi:3950146,boi:8,fs:101.26125,ks:101.2525},
+ {c:'ZF',bb:'FV',n:'5-Year T-Note',size:100000,ot:.25,rt:.125,f:[1928,104.1125,104.115,254],k:[29,104.095,104.1,28],r:[290,1.5,1.625,300],vol:129993,oi:6702409,boi:0,fs:104.14,ks:104.125},
+ {c:'ZN',bb:'TY',n:'10-Year T-Note',size:100000,ot:.5,rt:.125,f:[2186,106.025,106.03,2091],k:[63,105.31,106.01,23],r:[360,2,2.125,640],vol:201533,oi:6296054,boi:529,fs:106.065,ks:106.045},
+ {c:'TN',bb:'UXY',n:'Ultra 10-Year',size:100000,ot:.5,rt:.25,f:[529,107.165,107.17,664],k:[36,107.1,107.11,14],r:[135,6,6.25,200],vol:75998,oi:2615754,boi:10,fs:107.225,ks:107.165},
+ {c:'ZB',bb:'US',n:'Treasury Bond',size:100000,ot:1,rt:.25,f:[562,106.05,106.06,549],k:[20,105.23,105.27,1],r:[100,12,12.25,95],vol:51188,oi:1848381,boi:160,fs:106.15,ks:106.03},
+ {c:'UB',bb:'WN',n:'Ultra Bond',size:100000,ot:1,rt:.25,f:[227,107.19,107.2,918],k:[33,107.09,107.11,26],r:[115,9,9.25,125],vol:45136,oi:2491897,boi:11,fs:107.31,ks:107.22}];
+const M=P.map(p=>({fbq:p.f[0],fb:dd(p.f[1]),fo:dd(p.f[2]),foq:p.f[3],kbq:p.k[0],kb:dd(p.k[1]),ko:dd(p.k[2]),koq:p.k[3],kw:dd(p.k[2])-dd(p.k[1]),rbq:p.r[0],rb:p.r[1],ro:p.r[2],roq:p.r[3],
+  fl:dd(p.f[1]),kl:dd(p.k[1]),rl:p.r[1],fv:p.vol,kv:Math.round(p.boi*1.6),rv:Math.round(p.vol*.004),fs:dd(p.fs),ks:dd(p.ks),rs:(dd(p.fs)-dd(p.ks))*32}));
+P.forEach(p=>p.v32=p.size/32/100);
+
+// formatting
+const fmtP=p=>{let h=Math.floor(p+1e-9),t=(p-h)*32,w=Math.floor(t+1e-6),e=Math.round((t-w)*8);if(e==8){w++;e=0}if(w==32){h++;w=0}return h+"'"+String(w).padStart(2,'0')+[0,1,2,3,5,6,7,8][e]};
+const fmtR=x=>{if(x==null||isNaN(x))return'';let s=(Math.round(x*1000)/1000).toFixed(3);return s.endsWith('0')?s.slice(0,-1):s};
+const parseP=s=>{s=String(s).trim();if(!s)return null;let m=s.match(/^(\d+)['\-](\d{2})(\d)?$/);if(m){const e={0:0,1:.125,2:.25,3:.375,5:.5,6:.625,7:.75,8:.875}[m[3]||0];return +m[1]+(+m[2]+(e||0))/32}const v=parseFloat(s);return isNaN(v)?null:v};
+const n0=x=>Math.round(x).toLocaleString('en-GB');
+const rnd=(x,t)=>Math.round(x/t+1e-9)*t;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// current roll from today's date
+const FR='FGHJKMNQUVXZ',today=new Date();today.setHours(0,0,0,0);
+const lastBiz=d=>{while(d.getDay()%6==0)d.setDate(d.getDate()-1);return d};
+let fy=today.getFullYear(),fm=Math.ceil((today.getMonth()+1)/3)*3-1;
+const fndOf=(y,m)=>lastBiz(new Date(y,m,0));
+if(fndOf(fy,fm)<=today){fm+=3;if(fm>11){fm-=12;fy++}}
+let by=fy,bm=fm+3;if(bm>11){bm-=12;by++}
+const FND=fndOf(fy,fm),fc=FR[fm]+String(fy).slice(-1),bc=FR[bm]+String(by).slice(-1);
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const biz=(a,b)=>{let n=0,d=new Date(a);while(d<b){d.setDate(d.getDate()+1);if(d.getDay()%6)n++}return n};
+const toFND=biz(today,FND);
+$('#rollinfo').textContent=`${MON[fm]}/${MON[bm]} roll (${FR[fm]}/${FR[bm]}) · first notice ${FND.getDate()} ${MON[FND.getMonth()]} ${FND.getFullYear()} · ${toFND} business days away`;
+
+// state
+let S={sel:3,side:'Buy',qty:1000,tgt:4.4,exch:4,limit:'',ref:'',legs:[],rfq:{},orders:[],hedges:[],execs:[],log:[],seq:1,day:-8,pos:'long',tab:'orders',run:true};
+const spec=()=>P[S.sel],mk=()=>M[S.sel];
+const now=()=>new Date().toLocaleTimeString('en-GB',{timeZone:'Europe/London'});
+const log=t=>{S.log.unshift(now()+'  '+t);S.log.length=Math.min(S.log.length,200);if(S.tab=='act')drawBlot()};
+
+// ---------- market view ----------
+let prev={},flash={};
+function cell(k,v,cls=''){const f=/q$/.test(k)?'':prev[k]!==undefined&&prev[k]!==v?(v>prev[k]?' up':' dn'):'';prev[k]=v;return `<td class="${cls}${f}">`}
+function drawGrid(){
+  let h='';
+  P.forEach((p,i)=>{const m=M[i],on=i==S.sel?' on':'';
+    h+=`<tr class="hd${on}" data-i="${i}"><td colspan="9">${i+1}  ${p.c} · ${esc(p.n)} <span class="mu">(${p.bb})</span></td></tr>`;
+    h+=`<tr class="${on}" data-i="${i}"><td>${p.c}${fc}</td>${cell(i+'fbq',m.fbq)}${n0(m.fbq)}</td>${cell(i+'fb',m.fb,'bid')}${fmtP(m.fb)}</td>${cell(i+'fo',m.fo,'ask')}${fmtP(m.fo)}</td>${cell(i+'foq',m.foq)}${n0(m.foq)}</td><td>${fmtP(m.fl)}</td><td class="${m.fl-m.fs>=0?'pos':'neg'}">${((m.fl-m.fs)*32>=0?'+':'')+fmtR((m.fl-m.fs)*32)}</td><td>${n0(m.fv)}</td><td>${n0(p.oi)}</td></tr>`;
+    h+=`<tr class="${on}" data-i="${i}"><td>${p.c}${bc}</td>${cell(i+'kbq',m.kbq)}${n0(m.kbq)}</td>${cell(i+'kb',m.kb,'bid')}${fmtP(m.kb)}</td>${cell(i+'ko',m.ko,'ask')}${fmtP(m.ko)}</td>${cell(i+'koq',m.koq)}${n0(m.koq)}</td><td>${fmtP(m.kl)}</td><td class="${m.kl-m.ks>=0?'pos':'neg'}">${((m.kl-m.ks)*32>=0?'+':'')+fmtR((m.kl-m.ks)*32)}</td><td>${n0(m.kv)}</td><td>${n0(p.boi)}</td></tr>`;
+    h+=`<tr class="roll${on}" data-i="${i}"><td>${p.c} ${fc}/${bc} roll</td>${cell(i+'rbq',m.rbq)}${n0(m.rbq)}</td>${cell(i+'rb',m.rb,'bid')}<span data-side="Sell">${fmtR(m.rb)}</span></td>${cell(i+'ro',m.ro,'ask')}<span data-side="Buy">${fmtR(m.ro)}</span></td>${cell(i+'roq',m.roq)}${n0(m.roq)}</td><td>${fmtR(m.rl)}</td><td class="${m.rl-m.rs>=0?'pos':'neg'}">${(m.rl-m.rs>=0?'+':'')+fmtR(m.rl-m.rs)}</td><td>${n0(m.rv)}</td><td class="mu">—</td></tr>`;
+  });
+  $('#grid').innerHTML=h;
+}
+$('#grid').addEventListener('click',e=>{const tr=e.target.closest('tr');if(!tr)return;const sd=e.target.closest('[data-side]');select(+tr.dataset.i);if(sd){setSide(sd.dataset.side);$('#qty').focus()}});
+
+function drawDepth(){
+  const p=spec(),m=mk(),rng=mulberry(Math.floor(Date.now()/4000)+S.sel);
+  const lad=(bid,ofr,bq,oq,step,fmt)=>{let r='';for(let i=4;i>=0;i--)r+=`<tr class="ofr"><td>${i?n0(oq*(1+i*.6+rng()*.8)):n0(oq)}</td><td>${fmt(ofr+i*step)}</td><td></td></tr>`;
+    for(let i=0;i<5;i++)r+=`<tr class="bd_"><td></td><td>${fmt(bid-i*step)}</td><td>${i?n0(bq*(1+i*.6+rng()*.8)):n0(bq)}</td></tr>`;return r};
+  const t=(h,b)=>`<div><h3>${h}</h3><table><thead><tr><th>Ask qty</th><th>Price</th><th>Bid qty</th></tr></thead><tbody>${b}</tbody></table></div>`;
+  $('#dhead').textContent=`${p.c} · 5 levels, level 1 from feed, deeper levels simulated`;
+  $('#depth').innerHTML=t(p.c+fc,lad(m.fb,m.fo,m.fbq,m.foq,p.ot/32,fmtP))+t(p.c+bc,lad(m.kb,m.ko,m.kbq,m.koq,p.ot/32,fmtP))+t('Roll',lad(m.rb,m.ro,m.rbq,m.roq,p.rt,fmtR));
+}
+
+// ---------- spread builder ----------
+$('#prod').innerHTML=P.map((p,i)=>`<option value="${i}">${p.c} ${fc}/${bc} · ${p.n}</option>`).join('');
+function calc(){
+  const p=spec(),m=mk(),tx=S.exch/100;
+  const need=Math.round(p.rt/(p.ot*tx)*1e4)/1e4, n=Math.min(6,Math.ceil(need-1e-6)), sp=need>=6?Math.max(1,Math.round(need/6)):1;
+  const r0=parseP(S.ref)??m.fo, refs=[...Array(n)].map((_,i)=>r0-i*sp*p.ot/32);
+  return {p,m,tx,need,n,sp,refs,exL:Math.round(S.qty*tx),tgL:Math.round(S.qty*S.tgt/100)};
+}
+const synth=(row,c)=>{const b=row.bid??c.m.rb,o=row.ofr??c.m.ro;return{b:b+(c.m.fo-row.ref)*32*c.tx,o:o+(row.ref-c.m.fb)*32*c.tx}};
+function book(){const c=calc(),k=spec().c;let R=S.rfq[k];
+  if(!R||!R.sent)R=S.rfq[k]={sent:false,rows:c.refs.map(ref=>({ref,st:'READY',bid:null,ofr:null,t:0}))};
+  return R}
+function drawBuilder(full){
+  const c=calc(),p=c.p;
+  $('#prod').value=S.sel;$('#bsub').textContent=`${p.c}${fc} / ${p.c}${bc} tail spread`;
+  $('#sB').classList.toggle('on',S.side=='Buy');$('#sS').classList.toggle('on',S.side=='Sell');
+  $('#tl').innerHTML=`${n0(c.exL)} / ${n0(c.tgL)} <span class="mu" style="font-weight:400">residual ${c.tgL-c.exL>=0?'+':''}${c.tgL-c.exL} at full fill</span>`;
+  $('#dvr').textContent=fmtR((+$('#dvf').value/+$('#dvk').value-1)*100)+'%';
+  const nb=S.side=='Buy'?'Buy':'Sell',fb=S.side=='Buy'?'Sell':'Buy';
+  const L=[[nb,p.c+fc+' base',1,S.qty,''],[fb,p.c+bc,1,S.qty,''],[nb,p.c+fc+' tail',c.tx,c.exL,fmtP(c.refs[0]??c.m.fo)]];
+  $('#legs').innerHTML=L.map(l=>`<tr><td class="${l[0]=='Buy'?'pos':'neg'}">${l[0]}</td><td>${l[1]}</td><td>${fmtR(l[2])}</td><td>${n0(l[3])}</td><td>${l[4]}</td><td></td></tr>`).join('')+
+    S.legs.map((l,j)=>`<tr><td><select data-j="${j}" data-k="side" style="width:auto"><option ${l.side=='Buy'?'selected':''}>Buy</option><option ${l.side=='Sell'?'selected':''}>Sell</option></select></td><td><select data-j="${j}" data-k="ins" style="width:auto">${P.flatMap(q=>[q.c+fc,q.c+bc]).map(x=>`<option ${x==l.ins?'selected':''}>${x}</option>`).join('')}</select></td><td><input data-j="${j}" data-k="ratio" type="number" step="0.01" value="${l.ratio}" style="width:70px"></td><td>${n0(Math.round(S.qty*l.ratio))}</td><td class="mu">market</td><td><button class="sm" data-del="${j}">Remove</button></td></tr>`).join('');
+  $('#lsub').textContent=`${S.side.toLowerCase()} roll = ${nb.toLowerCase()} ${p.c}${fc}, ${fb.toLowerCase()} ${p.c}${bc}`;
+  $('#rfqrule').textContent=`needed = roll tick / (outright tick × tail) = ${fmtR(p.rt)} / (${fmtR(p.ot)} × ${S.exch}%) = ${fmtR(c.need)} → send ${c.n}${c.need>=6?`, ${c.sp} ticks apart`:''}`;
+  if(full)drawLadder();
+  updLadder();
+}
+function drawLadder(){
+  const R=book(),ro=R.rows.length?'':'<tr><td colspan="9" class="mu">No RFQs</td></tr>';
+  $('#lad').innerHTML=ro+R.rows.map((r,i)=>`<tr id="lr${i}"><td>${i+1}</td><td>${fmtP(r.ref)}</td><td><span class="st" id="ls${i}"></span></td><td id="la${i}"></td><td><input id="mb${i}" data-i="${i}" data-k="bid" value="${r.bid??''}" placeholder="—"></td><td><input id="mo${i}" data-i="${i}" data-k="ofr" value="${r.ofr??''}" placeholder="—"></td><td id="sb${i}"></td><td id="so${i}"></td><td id="lm${i}"></td></tr>`).join('');
+}
+function bestRow(){const c=calc(),R=book();let bi=-1,bv=null;
+  R.rows.forEach((r,i)=>{if(r.st!='QUOTED')return;const s=synth(r,c),v=S.side=='Buy'?s.o:s.b;if(bv==null||(S.side=='Buy'?v<bv-1e-9:v>bv+1e-9)){bv=v;bi=i}});return{bi,bv,c}}
+function updLadder(){
+  const R=book(),{bi,bv,c}=bestRow(),lim=S.limit===''?null:+S.limit,t=Date.now();
+  R.rows.forEach((r,i)=>{if(!$('#lr'+i))return;
+    if(r.st=='QUOTED'&&t-r.t>20000)r.st='STALE';
+    const s=synth(r,c),q=r.st=='QUOTED';
+    $('#ls'+i).textContent=r.st=='NOQ'?'NO QUOTE':r.st;$('#ls'+i).className='st '+r.st;
+    $('#la'+i).textContent=r.t?Math.round((t-r.t)/1000)+'s':'';
+    $('#sb'+i).innerHTML=`<span class="${q?'bid':'mu'}">${fmtR(s.b)}</span>`;$('#so'+i).innerHTML=`<span class="${q?'ask':'mu'}">${fmtR(s.o)}</span>`;
+    const v=S.side=='Buy'?s.o:s.b;$('#lm'+i).innerHTML=lim==null||!q?'':(S.side=='Buy'?v<=lim+1e-9:v>=lim-1e-9)?'<span class="pos">Yes</span>':'<span class="neg">No</span>';
+    $('#lr'+i).classList.toggle('best',i==bi)});
+  const scr=S.side=='Buy'?c.m.ro:c.m.rb,imp=bv==null?null:(S.side=='Buy'?scr-bv:bv-scr);
+  const within=bv==null||lim==null?'n/a':(S.side=='Buy'?bv<=lim+1e-9:bv>=lim-1e-9)?'<span class="pos">Within</span>':'<span class="neg">Outside</span>';
+  $('#ex').innerHTML=`<div><span class="mu">Best all-in (32nds)</span><b>${bv==null?'—':fmtR(bv)}</b></div><div><span class="mu">At tail ref</span><b>${bi<0?'—':fmtP(R.rows[bi].ref)}</b></div>
+   <div><span class="mu">Screen roll to trade</span><b>${fmtR(scr)}</b></div><div><span class="mu">Better than screen</span><b class="${imp>0?'pos':imp<0?'neg':''}">${imp==null?'—':fmtR(imp)}</b></div>
+   <div><span class="mu">Value vs screen</span><b>${imp==null?'—':'$'+n0(imp*S.qty*c.p.v32)}</b></div><div><span class="mu">Versus client limit</span><b>${within}</b></div>`;
+  $('#tkt').innerHTML=bv==null?`<span class="wn">${R.sent?'Awaiting quotes':'Ready to send '+R.rows.length+' RFQs'}</span>`:
+    `${S.side.toUpperCase()} ${n0(S.qty)} ${c.p.c}${fc}/${c.p.c}${bc} ROLL @ ${fmtR(bv)} <span class="mu">· offset tail: ${S.side=='Buy'?'SELL':'BUY'} ${n0(c.exL)} ${c.p.c}${fc} @ ${fmtP(S.side=='Buy'?c.m.fb:c.m.fo)}</span>`;
+  $('#exe').disabled=bv==null;
+}
+$('#lad').addEventListener('change',e=>{const el=e.target,i=+el.dataset.i,R=book(),r=R.rows[i];if(!r)return;const v=el.value.trim()===''?null:+el.value;r[el.dataset.k]=v;
+  if(r.bid!=null||r.ofr!=null){r.st='QUOTED';r.t=Date.now();R.sent=true}updLadder()});
+
+function sendRFQ(re){
+  const c=calc(),k=c.p.c;S.rfq[k]={sent:true,rows:c.refs.map(ref=>({ref,st:'SENT',bid:null,ofr:null,t:0}))};drawLadder();updLadder();
+  log(`${re?'Re-RFQ':'RFQ'} ×${c.n} sent to CME Direct (sim): ${k}${fc}/${k}${bc} tail ${S.exch}%, refs ${fmtP(c.refs[0])} to ${fmtP(c.refs.at(-1))}`);
+  S.rfq[k].rows.forEach((r,i)=>setTimeout(()=>{if(S.rfq[k].rows[i]!==r)return;const m=M[P.findIndex(p=>p.c==k)],rt=c.p.rt;
+    if(Math.random()<.1){r.st='NOQ';r.t=0;log(`RFQ ${i+1} ${k}: no market maker response`)}else{
+    const mid=(m.rb+m.ro)/2,nz=()=>{const u=Math.random();return u<.2?-rt:u<.85?0:rt};
+    r.bid=rnd(Math.floor((mid-rt/2-(m.fo-r.ref)*32*c.tx)/rt+1e-9)*rt+nz(),rt);
+    r.ofr=rnd(Math.ceil((mid+rt/2-(r.ref-m.fb)*32*c.tx)/rt-1e-9)*rt-nz(),rt);
+    if(r.ofr<=r.bid)r.ofr=r.bid+rt;r.st='QUOTED';r.t=Date.now();log(`RFQ ${i+1} ${k} quoted ${fmtR(r.bid)} / ${fmtR(r.ofr)} at ref ${fmtP(r.ref)}`)}
+    if(spec().c==k){const a=$('#mb'+i),b=$('#mo'+i);if(a){a.value=r.bid??'';b.value=r.ofr??''}updLadder()}},600+Math.random()*2600));
+}
+function placeOrder(px,src,fillNow){
+  const c=calc(),o={id:'R'+String(S.seq++).padStart(4,'0'),t:now(),pi:S.sel,ins:`${c.p.c}${fc}/${c.p.c}${bc}`,side:S.side,qty:S.qty,px:rnd(px,1e-6),filled:0,avg:0,st:'Working',src,
+    tgt:S.tgt,exch:S.exch,ref:c.refs[0]??c.m.fo,legs:S.legs.map(l=>({...l})),hedged:0};
+  S.orders.unshift(o);log(`${o.id} ${o.side} ${n0(o.qty)} ${o.ins} roll @ ${fmtR(o.px)} (${src})`);
+  if(fillNow){const u=Math.random(),q=u<.6?o.qty:Math.max(50,Math.round(o.qty*(.3+Math.random()*.5)/50)*50);fill(o,Math.min(q,o.qty),o.px)}
+  S.tab='orders';drawBlot();
+}
+function fill(o,q,px){if(q<=0)return;o.avg=(o.avg*o.filled+px*q)/(o.filled+q);o.filled+=q;o.st=o.filled>=o.qty?'Filled':'Part filled';
+  S.execs.unshift({t:now(),id:o.id,what:`${o.side} ${n0(q)} ${o.ins} roll`,px:fmtR(px)});
+  log(`${o.id} fill ${n0(q)} @ ${fmtR(px)} · ${n0(o.filled)}/${n0(o.qty)} done · residual hedge now ${resid(o).q>0?resid(o).side+' '+resid(o).q:'none'}`)}
+function resid(o){const r=Math.round(o.filled*o.tgt/100)-Math.round(o.filled*o.exch/100)-o.hedged;const s=o.side=='Buy'?(r>=0?'Buy':'Sell'):(r>=0?'Sell':'Buy');return{q:Math.abs(r),side:s,raw:r}}
+
+// ---------- blotter ----------
+function drawBlot(){
+  $$('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t==S.tab));
+  let h='';
+  if(S.tab=='orders'){
+    h=`<table class="stack"><thead><tr><th>Time</th><th>Order</th><th>Strategy</th><th>Side</th><th>Qty</th><th>Price</th><th>Filled</th><th>Remaining</th><th>Avg</th><th>Tail incl / target</th><th>Residual</th><th>Status</th><th></th></tr></thead><tbody>`+
+    (S.orders.length?S.orders.map((o,i)=>{const r=resid(o),w=o.st=='Working'||o.st=='Part filled';return `<tr><td>${o.t}</td><td>${o.id}<div class="mu">${esc(o.src)}</div></td><td>${o.ins} roll</td><td class="${o.side=='Buy'?'pos':'neg'}">${o.side}</td><td>${n0(o.qty)}</td><td>${fmtR(o.px)}</td><td>${n0(o.filled)}</td><td>${o.st=='Cancelled'?0:n0(o.qty-o.filled)}</td><td>${o.filled?fmtR(o.avg):''}</td><td>${Math.round(o.filled*o.exch/100)} / ${Math.round(o.filled*o.tgt/100)}</td><td class="${r.q?'wn':''}">${r.q?r.side+' '+r.q:'—'}</td><td>${o.st}</td><td>${w?`<button class="sm" data-a="dn" data-i="${i}">−tick</button> <button class="sm" data-a="up" data-i="${i}">+tick</button> <button class="sm" data-a="sim" data-i="${i}">Sim fill</button> <button class="sm" data-a="cxl" data-i="${i}">Cancel</button>`:''}</td></tr>`}).join(''):'<tr><td colspan="13" class="mu">No orders yet. Send RFQs and execute the best, or work an order on screen.</td></tr>')+'</tbody></table>';
+  }else if(S.tab=='fills'){
+    const F=S.orders.filter(o=>o.filled>0);
+    h=`<table class="stack"><thead><tr><th>Order</th><th>Roll filled @ avg</th><th>Near leg</th><th>Far leg</th><th>Tail included (exch)</th><th>Desk target</th><th>Extra legs</th><th>Hedged</th><th>Residual hedge</th><th></th></tr></thead><tbody>`+
+    (F.length?F.map(o=>{const p=P[o.pi],r=resid(o),nb=o.side=='Buy'?'Buy':'Sell',fb=o.side=='Buy'?'Sell':'Buy',x=o.filled;
+      return `<tr><td>${o.id}</td><td>${n0(x)} of ${n0(o.qty)} @ ${fmtR(o.avg)}</td><td>${nb} ${n0(x)} ${p.c}${fc}</td><td>${fb} ${n0(x)} ${p.c}${bc}</td><td>${nb} ${Math.round(x*o.exch/100)} (${o.exch}%)</td><td>${Math.round(x*o.tgt/100)} (${o.tgt}%)</td><td>${o.legs.map(l=>`${l.side} ${Math.round(x*l.ratio)} ${l.ins}`).join(', ')||'—'}</td><td>${o.hedged?Math.abs(o.hedged):0}</td><td class="${r.q?'wn':''}">${r.q?r.side+' '+r.q+' '+p.c+fc:'Balanced'}</td><td>${r.q?`<button class="sm pri" data-h="${o.id}">Approve hedge</button>`:''}</td></tr>`}).join(''):'<tr><td colspan="10" class="mu">No fills yet.</td></tr>')+'</tbody></table>'+
+    `<p class="note">Residual = round(filled × desk target) − round(filled × exchange tail) − hedges done. Brief example: 1,000 at 4.4% target with a 4% exchange tail; 500 fill gives 22 − 20 = 2 extra futures, and the other 500 stay working. Hedges are counted per order so strategy component fills are not double counted.</p>`+
+    `<div class="sec">Executions</div><table class="stack"><thead><tr><th>Time</th><th>Order</th><th>Execution</th><th>Price</th></tr></thead><tbody>${S.execs.slice(0,40).map(e=>`<tr><td>${e.t}</td><td>${e.id}</td><td>${esc(e.what)}</td><td>${e.px}</td></tr>`).join('')||'<tr><td colspan="4" class="mu">None</td></tr>'}</tbody></table>`;
+  }else h=`<div class="log">${S.log.map(l=>`<div>${esc(l)}</div>`).join('')||'<span class="mu">No activity yet.</span>'}</div>`;
+  $('#blot').innerHTML=h;
+}
+$('#blot').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.h){const o=S.orders.find(x=>x.id==b.dataset.h),r=resid(o),m=M[o.pi],px=r.side=='Buy'?m.fo:m.fb;o.hedged+=r.raw;
+    S.execs.unshift({t:now(),id:o.id,what:`Hedge ${r.side} ${r.q} ${P[o.pi].c}${fc}`,px:fmtP(px)});log(`${o.id} residual hedge ${r.side} ${r.q} ${P[o.pi].c}${fc} filled @ ${fmtP(px)} (sim)`);drawBlot();return}
+  const o=S.orders[+b.dataset.i];if(!o)return;const rt=P[o.pi].rt;
+  if(b.dataset.a=='cxl'){o.st=o.filled?'Part filled, rest cancelled':'Cancelled';log(`${o.id} cancelled, ${n0(o.qty-o.filled)} unfilled`)}
+  if(b.dataset.a=='up'||b.dataset.a=='dn'){o.px+=b.dataset.a=='up'?rt:-rt;log(`${o.id} amended to ${fmtR(o.px)}`)}
+  if(b.dataset.a=='sim')fill(o,Math.min(o.qty-o.filled,Math.max(50,Math.round((o.qty-o.filled)/2/50)*50)),o.px);
+  drawBlot()});
+$$('.tabs button').forEach(b=>b.addEventListener('click',()=>{S.tab=b.dataset.t;drawBlot()}));
+
+// ---------- roll analytics ----------
+function mulberry(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const DAYS=[...Array(21)].map((_,i)=>i-20);
+function gen(pi){
+  const g=mulberry(7919*(pi+1)),lg=(d,mid,w)=>100/(1+Math.exp(-(d-mid)/w));
+  const H=[...Array(20)].map(()=>{const mid=-5+g()*3,w=1.5+g()*1.3;return DAYS.map(d=>lg(d,mid,w))});
+  const q=(a,p)=>{const s=[...a].sort((x,y)=>x-y),k=(s.length-1)*p,f=Math.floor(k);return s[f]+(s[Math.min(f+1,s.length-1)]-s[f])*(k-f)};
+  const st=DAYS.map((_,j)=>{const col=H.map(h=>h[j]);return{min:Math.min(...col),max:Math.max(...col),q1:q(col,.25),q3:q(col,.75),avg:col.reduce((a,b)=>a+b)/20}});
+  const truth=g()<.65?-1:1,cmid=-3.6+(g()-.5)*3.2,cur=DAYS.map(d=>lg(d,cmid,1.9));
+  const oi=P[pi].oi,rt=P[pi].rt,vol=[],inc=[];
+  DAYS.forEach((d,j)=>{const dp=j?cur[j]-cur[j-1]:cur[0];const tot=Math.round(dp/100*oi*.92+oi*.0015*(1+g()));const ss=Math.min(.8,Math.max(.2,.5-truth*.07+(g()-.5)*.18));
+    vol.push({s:Math.round(tot*ss),b:Math.round(tot*(1-ss))});inc.push(truth*.5*rt*(dp/10)+(g()-.5)*rt*1.1)});
+  return{st,cur,vol,inc,truth};
+}
+const G=P.map((_,i)=>gen(i));
+function signal(){
+  const g=G[S.sel],D=S.day,j=D+20,p=spec(),rt=p.rt,m=mk(),mid=(m.rb+m.ro)/2;
+  const path=[];let acc=0;for(let k=0;k<=j;k++){acc+=g.inc[k];path.push(acc)}const off=mid-path[j];for(let k=0;k<=j;k++)path[k]+=off;
+  const pct=g.cur[j],avg=g.st[j].avg,rem=1-pct/100,pd={long:-1,short:1,bal:0}[S.pos],cl=(x)=>Math.max(-1,Math.min(1,x));
+  let b=0,s=0;for(let k=Math.max(0,j-2);k<=j;k++){b+=g.vol[k].b;s+=g.vol[k].s}const imb=(b-s)/Math.max(1,b+s);
+  const c1=pd*rem*.45, c2=-pd*cl((pct-avg)/25)*.2, c3=cl(imb*2.5)*.3;
+  let c4,l4;if(D<-5){const ch=path[j]-path[0];c4=.18*Math.sign(ch)*Math.min(1,Math.abs(ch)/(2*rt));l4='Momentum'}else{const ch=path[j]-path[Math.max(0,j-5)];c4=-.31*Math.sign(ch)*Math.min(1,Math.abs(ch)/(2*rt));l4='Late reversion'}
+  const sc=cl(c1+c2+c3+c4),days=-D,mv=sc*rt*(2+days/3);
+  return{path,pct,avg,rem,imb,sc,mv,days,mid,D,j,g,drv:[['Positioning',c1,`${S.pos=='bal'?'No dominant side':S.pos=='long'?'Longs roll by selling front, buying back':'Shorts roll by buying front, selling back'}; ${Math.round(rem*100)}% of OI still to roll`],['Pace vs history',c2,`${Math.abs(pct-avg).toFixed(1)} pts ${pct>=avg?'ahead of':'behind'} the 20-roll average`],['Volume imbalance',c3,`Last 3 days: ${Math.round(b/(b+s)*100)}% buyer-initiated`],[l4,c4,D<-5?'Early-roll direction tends to persist (+18% correlation)':'Last-5-day moves tend to reverse (−31% correlation)']]};
+}
+function drawChart(){
+  const svg=$('#ch'),W=svg.clientWidth||600,Hh=372,L=46,R=12,x=d=>L+(d+20)/20*(W-L-R),sg=signal(),p=spec(),rt=p.rt,{st,cur,vol}=sg.g;
+  $('#dayv').textContent='T'+S.day;$('#csub').textContent=`${p.c} ${fc}/${bc} · simulated roll history`;
+  const proj=[];for(let d=S.day;d<=0;d++){const k=(d-S.day)/Math.max(1,-S.day),e=sg.mid+sg.mv*k,sd=rt*.6*Math.sqrt(d-S.day);proj.push([d,e,e-sd,e+sd])}
+  const vals=[...sg.path,...proj.flatMap(q=>[q[2],q[3]])],lo=Math.min(...vals)-rt*.5,hi=Math.max(...vals)+rt*.5;
+  const y1=v=>24+(hi-v)/(hi-lo)*130,y2=v=>182+(100-v)/100*92,vmax=Math.max(...vol.map(v=>v.b+v.s)),y3=v=>352-v/vmax*50;
+  let h='';
+  for(let k=0;k<=3;k++){const v=lo+(hi-lo)*k/3;h+=`<line x1="${L}" x2="${W-R}" y1="${y1(v)}" y2="${y1(v)}" stroke="var(--ln)"/><text x="${L-6}" y="${y1(v)+4}" text-anchor="end">${v.toFixed(2)}</text>`}
+  [0,50,100].forEach(v=>h+=`<line x1="${L}" x2="${W-R}" y1="${y2(v)}" y2="${y2(v)}" stroke="var(--ln)"/><text x="${L-6}" y="${y2(v)+4}" text-anchor="end">${v}%</text>`);
+  h+=`<text x="${L}" y="9" fill="var(--ink)">Roll price (32nds) and projection to first notice</text><text x="${L}" y="176">% of OI rolled: this roll vs last 20 rolls</text><text x="${L}" y="296">Roll volume: buyer- (blue) vs seller-initiated (red)</text>`;
+  const band=(a,b)=>DAYS.map(d=>`${x(d)},${y2(a[d+20])}`).join(' ')+' '+[...DAYS].reverse().map(d=>`${x(d)},${y2(b[d+20])}`).join(' ');
+  h+=`<polygon points="${band(st.map(s=>s.max),st.map(s=>s.min))}" fill="var(--acc)" opacity=".12"/><polygon points="${band(st.map(s=>s.q3),st.map(s=>s.q1))}" fill="var(--acc)" opacity=".22"/>`;
+  h+=`<polyline points="${DAYS.map(d=>`${x(d)},${y2(st[d+20].avg)}`).join(' ')}" fill="none" stroke="var(--acc)" stroke-dasharray="4 3"/>`;
+  h+=`<polyline points="${DAYS.filter(d=>d<=S.day).map(d=>`${x(d)},${y2(cur[d+20])}`).join(' ')}" fill="none" stroke="var(--warn)" stroke-width="2.5"/>`;
+  const bw=Math.max(3,(W-L-R)/21*.6);
+  DAYS.filter(d=>d<=S.day).forEach(d=>{const v=vol[d+20];h+=`<rect x="${x(d)-bw/2}" y="${y3(v.b)}" width="${bw}" height="${352-y3(v.b)}" fill="var(--bid)"/><rect x="${x(d)-bw/2}" y="${y3(v.b+v.s)}" width="${bw}" height="${y3(v.b)-y3(v.b+v.s)}" fill="var(--ask)"/>`});
+  h+=`<polygon points="${proj.map(q=>`${x(q[0])},${y1(q[3])}`).join(' ')} ${[...proj].reverse().map(q=>`${x(q[0])},${y1(q[2])}`).join(' ')}" fill="var(--warn)" opacity=".15"/>`;
+  h+=`<polyline points="${proj.map(q=>`${x(q[0])},${y1(q[1])}`).join(' ')}" fill="none" stroke="var(--warn)" stroke-dasharray="5 4" stroke-width="2"/>`;
+  h+=`<polyline points="${sg.path.map((v,k)=>`${x(k-20)},${y1(v)}`).join(' ')}" fill="none" stroke="var(--ink)" stroke-width="2"/><circle cx="${x(S.day)}" cy="${y1(sg.mid)}" r="3.5" fill="var(--ink)"/>`;
+  h+=`<line x1="${x(S.day)}" x2="${x(S.day)}" y1="12" y2="352" stroke="var(--mu)" stroke-dasharray="2 3"/>`;
+  [-20,-15,-10,-5,0].forEach(d=>h+=`<text x="${x(d)}" y="${Hh-1}" text-anchor="${d==-20?'start':d==0?'end':'middle'}">${d?'T'+d:'First notice'}</text>`);
+  svg.setAttribute('viewBox',`0 0 ${W} ${Hh}`);svg.innerHTML=h;
+  const dir=sg.sc<-.12?'lower':sg.sc>.12?'higher':null,conf=Math.abs(sg.sc)>.5?'strong':Math.abs(sg.sc)>.25?'moderate':'weak';
+  const mean=dir=='lower'?'front cheapens against the back: helps a buyer of the roll who waits, hurts a seller who waits':dir=='higher'?'front richens against the back: helps a seller of the roll who waits, hurts a buyer who waits':'no edge from waiting either way';
+  $('#sig').innerHTML=`<div class="call ${dir=='lower'?'neg':dir=='higher'?'pos':''}">${dir?`Roll likely to trade ${dir}`:'No clear bias'} <span class="mu" style="font-size:14px;font-weight:500">${dir?conf+' signal, ':''}score ${sg.sc.toFixed(2)} · ${sg.mv>=0?'+':''}${fmtR(sg.mv)}/32 to first notice</span></div>
+   <div class="note" style="margin:0">${mean}. Your ${S.side.toLowerCase()} order: ${dir==null?'no timing signal':(dir=='lower')==(S.side=='Buy')?'working the order rather than paying now looks reasonable':'getting it done earlier looks reasonable'}.</div>`+
+   sg.drv.map(([n,v,t])=>`<div class="drv"><span>${n}</span><div class="bar" title="${esc(t)}"><i style="${v<0?`right:50%;width:${Math.min(50,-v/.45*50)}%;background:var(--sell)`:`left:50%;width:${Math.min(50,v/.45*50)}%;background:var(--buy)`}"></i></div><span class="${v<0?'neg':'pos'}">${v>=0?'+':''}${v.toFixed(2)}</span></div><div class="note" style="margin:-4px 0 2px 8.9em">${esc(t)}</div>`).join('');
+  const sh=p.boi/(p.oi+p.boi)*100;
+  $('#live').textContent=`Live snapshot (21 Dec): ${p.c}${bc} open interest ${n0(p.boi)} against ${n0(p.oi)} in ${p.c}${fc}, so ${sh<.01?'under 0.01':fmtR(sh)}% has rolled and the window has not opened. The chart replays a simulated roll so the signal can be tried; drag the roll day. The score is a heuristic built on CME research (positioning, roll pace, early-roll momentum, late-roll reversion) and is not a validated forecast.`;
+}
+
+// ---------- wiring ----------
+function select(i){if(i<0||i>5)return;S.sel=i;drawGrid();drawDepth();drawBuilder(true);drawChart()}
+function setSide(s){S.side=s;drawBuilder(false);drawChart()}
+$('#prod').addEventListener('change',e=>select(+e.target.value));
+$('#sB').addEventListener('click',()=>setSide('Buy'));$('#sS').addEventListener('click',()=>setSide('Sell'));
+const reset=()=>{delete S.rfq[spec().c];drawBuilder(true)};
+$('#qty').addEventListener('input',e=>{S.qty=Math.max(1,+e.target.value||1);drawBuilder(false)});
+$('#limit').addEventListener('input',e=>{S.limit=e.target.value;updLadder()});
+$('#tgt').addEventListener('input',e=>{S.tgt=+e.target.value||0;drawBuilder(false)});
+$('#exch').addEventListener('input',e=>{S.exch=Math.min(99,Math.max(1,Math.round(+e.target.value||1)));reset()});
+$('#ref').addEventListener('change',e=>{S.ref=e.target.value;reset()});
+$('#dvb').addEventListener('click',()=>{$('#dv').hidden=!$('#dv').hidden});
+['#dvf','#dvk'].forEach(s=>$(s).addEventListener('input',()=>drawBuilder(false)));
+$('#dvu').addEventListener('click',()=>{S.tgt=Math.round((+$('#dvf').value/+$('#dvk').value-1)*1000)/10;$('#tgt').value=S.tgt;S.exch=Math.max(1,Math.floor(S.tgt));$('#exch').value=S.exch;reset()});
+$('#addleg').addEventListener('click',()=>{S.legs.push({side:'Sell',ins:'ZN'+fc,ratio:.1});drawBuilder(false)});
+$('#legs').addEventListener('change',e=>{const el=e.target,j=el.dataset.j;if(j==null)return;S.legs[j][el.dataset.k]=el.dataset.k=='ratio'?+el.value:el.value;drawBuilder(false)});
+$('#legs').addEventListener('click',e=>{const d=e.target.dataset.del;if(d!=null){S.legs.splice(+d,1);drawBuilder(false)}});
+$('#send').addEventListener('click',()=>sendRFQ(false));$('#rerfq').addEventListener('click',()=>sendRFQ(true));$('#clr').addEventListener('click',reset);
+$('#exe').addEventListener('click',()=>{const{bi,bv}=bestRow();if(bi<0)return;const lim=S.limit===''?null:+S.limit;
+  if(lim!=null&&(S.side=='Buy'?bv>lim+1e-9:bv<lim-1e-9)){log(`Blocked: best ${fmtR(bv)} is outside the client limit ${fmtR(lim)}`);S.tab='act';drawBlot();return}
+  placeOrder(bv,`RFQ ${bi+1} @ ${fmtP(book().rows[bi].ref)}`,true);book().rows[bi].st='STALE';updLadder()});
+$('#work').addEventListener('click',()=>{const m=mk(),px=S.limit!==''?+S.limit:S.side=='Buy'?m.rb:m.ro;placeOrder(px,S.limit!==''?'Screen at client limit':'Screen, joined best',false)});
+$('#day').addEventListener('input',e=>{S.day=+e.target.value;drawChart()});
+$('#posn').addEventListener('change',e=>{S.pos=e.target.value;drawChart()});
+$('#play').addEventListener('click',()=>{S.run=!S.run;$('#play').textContent=S.run?'Pause feed':'Resume feed'});
+$$('.pnl>h2').forEach(h=>h.addEventListener('dblclick',()=>{h.parentElement.classList.toggle('max');drawChart()}));
+addEventListener('keydown',e=>{if(e.target.closest('input,select,textarea')||e.metaKey||e.ctrlKey||e.altKey)return;const k=e.key.toLowerCase();
+  if(k>='1'&&k<='6')select(+k-1);else if(k=='b')setSide('Buy');else if(k=='s')setSide('Sell');else if(k=='r')sendRFQ(false);else if(k=='e')$('#exe').click();else if(k=='escape')$$('.pnl.max').forEach(p=>p.classList.remove('max'))});
+const ro=new ResizeObserver(()=>drawChart());ro.observe($('#ch'));
+
+// ---------- simulated feed ----------
+function tick(){
+  P.forEach((p,i)=>{const m=M[i],ot=p.ot/32;
+    if(Math.random()<.35){const d=Math.random()<.5?-ot:ot;m.fb=rnd(m.fb+d,1e-7);m.fo=rnd(m.fo+d,1e-7);m.fl=Math.random()<.5?m.fb:m.fo;m.fv+=Math.round(50+Math.random()*900)}
+    if(Math.random()<.07){const d=Math.random()<.5?-p.rt:p.rt;m.rb+=d;m.ro+=d;m.rl=d<0?m.rb:m.ro;m.rv+=Math.round(20+Math.random()*300)}
+    m.fbq=Math.max(1,Math.round(m.fbq*(.85+Math.random()*.3)));m.foq=Math.max(1,Math.round(m.foq*(.85+Math.random()*.3)));
+    if(Math.random()<.3){m.rbq=Math.max(5,Math.round(m.rbq*(.8+Math.random()*.4)/5)*5);m.roq=Math.max(5,Math.round(m.roq*(.8+Math.random()*.4)/5)*5)}
+    const mid=(m.fb+m.fo)/2-(m.rb+m.ro)/2/32;m.kb=Math.floor((mid-m.kw/2)/ot+1e-6)*ot;m.ko=m.kb+Math.max(ot,rnd(m.kw,ot));if(Math.random()<.1){m.kl=m.kb;m.kv+=Math.round(1+Math.random()*20)}
+  });
+  S.orders.forEach(o=>{if(o.st!='Working'&&o.st!='Part filled')return;const m=M[o.pi],rem=o.qty-o.filled;
+    if(o.side=='Buy'&&o.px>=m.ro-1e-9)fill(o,Math.min(rem,m.roq),m.ro);else if(o.side=='Sell'&&o.px<=m.rb+1e-9)fill(o,Math.min(rem,m.rbq),m.rb);
+    else if(Math.abs(o.px-(o.side=='Buy'?m.rb:m.ro))<1e-9&&Math.random()<.04)fill(o,Math.min(rem,Math.max(10,Math.round(rem*(.1+Math.random()*.3)/10)*10)),o.px);
+    if(S.tab!='act')drawBlot()});
+}
+let lastChart=0;
+setInterval(()=>{const t=new Date();$('#clock').textContent=t.toLocaleTimeString('en-GB',{timeZone:'Europe/London'})+' UK';
+  if(!S.run)return;tick();drawGrid();drawDepth();updLadder();if(t-lastChart>2500){lastChart=+t;drawChart()}},800);
+
+// restore after a republish
+const save=()=>{const c=JSON.parse(JSON.stringify(S));return c};
+function start(d){if(d&&d.S){Object.assign(S,d.S);Object.values(S.rfq).forEach(R=>R.rows.forEach(r=>{if(r.st=='SENT')r.st='NOQ'}))}
+  $('#qty').value=S.qty;$('#limit').value=S.limit;$('#tgt').value=S.tgt;$('#exch').value=S.exch;$('#ref').value=S.ref;$('#day').value=S.day;$('#posn').value=S.pos;
+  drawGrid();drawDepth();drawBuilder(true);drawBlot();drawChart();log('Desktop opened · simulated feed running')}
+window.claude?.hot?.snapshot?.(()=>({S:save()}));
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>
